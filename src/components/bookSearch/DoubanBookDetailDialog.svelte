@@ -503,6 +503,7 @@
 
     .douban-detail-mobile-body {
         display: grid;
+        grid-auto-rows: max-content;
         align-content: start;
         gap: 12px;
         padding: 12px 12px 24px;

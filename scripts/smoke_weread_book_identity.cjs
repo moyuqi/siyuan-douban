@@ -562,6 +562,20 @@ async function updatesAreStable(expectedCount = 2) {
     assert.equal((await add(plugin, "av", detail("A", ISBN_A))).status, "linked_existing"); assert.equal(claims[0].cellID, undefined);
     reset(); row("", ISBN_A, "doc1"); keyValues.pop();
     assert.equal((await add(plugin, "av", detail("A", ISBN_A))).status, "linked_existing"); assert.equal(created.length, 0);
+    for (const [publishTime, expected] of [
+        ["2025-09-01 00:00:00", new Date(2025, 8, 1).getTime()],
+        ["2025-09-17 23:59:59", new Date(2025, 8, 17).getTime()],
+        ["2025年9月", new Date(2025, 8, 1).getTime()],
+        ["未知", null],
+        ["2025-02-30", null],
+    ]) {
+        reset();
+        assert.equal((await add(plugin, "av", { ...detail("3300166071", ISBN_A), publishTime })).status, "created");
+        assert.equal(cellText("出版时间", created[0].id), publishTime);
+        const date = keyValues.find(column => column.key.name === "出版年").values[0].date;
+        assert.equal(date.content, expected);
+        assert.equal(date.isNotEmpty, expected !== null);
+    }
     reset(); const remoteDetail = { ...detail("A", ISBN_A), cover: "https://example.com/remote.jpg" };
     const beforeDetail = structuredClone(remoteDetail); assert.equal((await add(plugin, "av", remoteDetail)).status, "created"); assert.deepEqual(remoteDetail, beforeDetail);
     reset(); row("", ISBN_A, "doc1"); storage.temporary_weread_notebooksList = [source("A")]; bookInfos.set("A", detail("A", ISBN_A)); writeMode = "throw";

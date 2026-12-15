@@ -1,5 +1,4 @@
 import { extractWereadBookIdentityFailure, type WereadBookIdentityFailure } from "./api/wereadBookIdentityDiagnostics";
-import { parseDateToTimestamp } from '../core/formatOp';
 import { sql, getAttributeView, createDocWithMd } from "@/api";
 import { downloadWereadCoverSafely } from './downloadWereadCover';
 import { ensureAttributeViewKeys, appendBookToAttributeView, verifyPublishTimeKey } from '../bookHandling/ensureAttributeViewKeys';
@@ -16,8 +15,24 @@ import type { WereadApiDatabaseBookDetail } from './api/buildWereadApiDatabaseBo
 
 type BookIDImportStatus = "created" | "linked_existing" | "already_linked" | "conflict";
 
+// 仅为「出版年」提取本地日历日期，「出版时间」始终保留接口原文。
+function parseWereadPublishDate(value: string): number | null {
+    const text = value?.trim();
+    if (!text) return null;
+    const match = /^(\d{4})(?:-(\d{1,2})(?:-(\d{1,2})(?:[ T](?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d)?)?)?$/.exec(text)
+        ?? /^(\d{4})年(?:(\d{1,2})月(?:(\d{1,2})日)?)?$/.exec(text);
+    if (!match) return null;
+    const year = Number(match[1]);
+    const month = Number(match[2] ?? 1) - 1;
+    const day = Number(match[3] ?? 1);
+    const date = new Date(year, month, day);
+    return date.getFullYear() === year && date.getMonth() === month && date.getDate() === day
+        ? date.getTime() : null;
+}
+
 // Only the user's explicit BookID import may claim an unowned historical ISBN row.
 export async function addUseBookIDsToDatabase(plugin: any, avID: string, bookDetail: WereadApiDatabaseBookDetail): Promise<{ code: number; status: BookIDImportStatus; msg: string; identityFailure?: WereadBookIdentityFailure }> {
+    const publishDate = String(parseWereadPublishDate(bookDetail.publishTime) ?? "");
     const bookID = String(bookDetail.bookId || "").trim();
     const stateChanged = t(plugin, "bookUpdateStateChanged", "本地书籍状态已发生变化，请重新搜索后再试。");
     if (!bookID) throw new Error(stateChanged);
@@ -43,7 +58,7 @@ export async function addUseBookIDsToDatabase(plugin: any, avID: string, bookDet
             row = await ensureExistingBookNoteDocument(plugin, avID, match.row, { bookID, isbn: bookDetail.isbn }, async () => ({
                 title: bookDetail.title, author: bookDetail.author || "", publisher: bookDetail.publisher || "",
                 publishTime: bookDetail.publishTime || "",
-                publishDate: bookDetail.publishTime ? String(parseDateToTimestamp(bookDetail.publishTime)) : "",
+                publishDate,
                 isbn: bookDetail.isbn || "", cover: bookDetail.cover || "", description: bookDetail.intro || "",
                 wereadRating: formatWereadRatingPercent(bookDetail.newRating),
                 wereadRatingCount: bookDetail.newRatingCount ? String(bookDetail.newRatingCount) : "",
@@ -100,7 +115,7 @@ export async function addUseBookIDsToDatabase(plugin: any, avID: string, bookDet
         translator: "",
         publisher: bookDetail.publisher || "",
         publishTime: bookDetail.publishTime || "",
-        publishDate: bookDetail.publishTime ? String(parseDateToTimestamp(bookDetail.publishTime)) : "",
+        publishDate,
         producer: "",
         isbn: bookDetail.isbn ? String(bookDetail.isbn) : "",
         binding: "",
@@ -168,6 +183,7 @@ function getAttributeType(attributeName: string): string {
 // ==== 构建添加书籍的属性列值 ====
 function buildBlocksValues(databaseKeys: any[], bookDetail: any, _rowID: string) {
     const blockValues = [];
+    const publishDate = parseWereadPublishDate(bookDetail.publishTime);
 
     // 处理每个属性列
     for (const key of databaseKeys) {
@@ -265,8 +281,8 @@ function buildBlocksValues(databaseKeys: any[], bookDetail: any, _rowID: string)
 
             case "出版年":
                 keyValue.date = {
-                    content: bookDetail.publishTime ? parseDateToTimestamp(bookDetail.publishTime) : null,
-                    isNotEmpty: !!bookDetail.publishTime,
+                    content: publishDate,
+                    isNotEmpty: publishDate !== null,
                     isNotTime: true
                 };
                 break;

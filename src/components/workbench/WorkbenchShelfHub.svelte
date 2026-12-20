@@ -8,7 +8,7 @@
     import { loadWereadCachedBooks } from "../../utils/bookSearch/wereadBookSearchService";
     import { secureExternalImageUrl } from "../../utils/core/externalImageUrl";
     import { loadWereadAuthState } from "../../utils/settings/wereadSettingsService";
-    import { attachWereadApiLocalNoteDocs } from "../../utils/weread/api/findWereadApiBookTargetDoc";
+    import { attachWereadApiLocalNoteDocs, validateWereadShelfBooks } from "../../utils/weread/api/findWereadApiBookTargetDoc";
     import type { NoteDocumentBindingState } from "../../utils/readingManagement/noteDocumentBinding";
     import { buildApiBookShelf } from "../../utils/weread/api/buildApiBookShelf";
     import { openDoc } from "../../utils/openDoc";
@@ -113,15 +113,7 @@
         try {
             const notebooksList = await loadWereadCachedBooks(plugin);
             const list = await buildApiBookShelf(auth.apiKey, notebooksList);
-            let enhanced = list;
-            try {
-                enhanced = await attachWereadApiLocalNoteDocs(plugin, list);
-            } catch {
-                // 补充失败不影响
-            }
-            shelfBooks = enhanced;
-            shelfLoaded = true;
-            await plugin.saveData("weread_api_bookshelf_cache", enhanced);
+            await applyShelfBooks(list);
         } catch (e) {
             showMessage(tx("shelfRefreshFailed", "刷新微信读书书架失败：{error}", { error: e?.message || tx("uiUnknownError", "未知错误") }));
         } finally {
@@ -129,14 +121,18 @@
         }
     }
 
+    async function applyShelfBooks(books: any[]) {
+        const result = await validateWereadShelfBooks(plugin, books);
+        shelfBooks = result.books;
+        shelfLoaded = result.verified;
+        if (result.verified) await plugin.saveData("weread_api_bookshelf_cache", result.books);
+    }
+
     async function loadShelfFromCache() {
         try {
             const cache = await plugin.loadData("weread_api_bookshelf_cache");
             if (Array.isArray(cache) && cache.length > 0) {
-                const validated = await attachWereadApiLocalNoteDocs(plugin, cache);
-                shelfBooks = validated;
-                shelfLoaded = true;
-                await plugin.saveData("weread_api_bookshelf_cache", validated);
+                await applyShelfBooks(cache);
             }
         } catch {
             // 忽略
@@ -154,15 +150,7 @@
         try {
             const notebooksList = await loadWereadCachedBooks(plugin);
             const list = await buildApiBookShelf(auth.apiKey, notebooksList);
-            let enhanced = list;
-            try {
-                enhanced = await attachWereadApiLocalNoteDocs(plugin, list);
-            } catch {
-                // 补充失败不影响
-            }
-            shelfBooks = enhanced;
-            shelfLoaded = true;
-            await plugin.saveData("weread_api_bookshelf_cache", enhanced);
+            await applyShelfBooks(list);
         } catch (e) {
             showMessage(tx("shelfLoadFailed", "获取微信读书书架失败：{error}", { error: e?.message || tx("uiUnknownError", "未知错误") }));
         } finally {

@@ -1,4 +1,4 @@
-import { sql } from "@/api";
+import { getConf, sql } from "@/api";
 
 export type NoteDocumentBindingState =
     | "bound"
@@ -28,55 +28,78 @@ export function getAttributeViewNoteDocumentCandidate(value: any): string {
     return normalizeCandidateId(value?.block?.id);
 }
 
-/**
- * 一次 SQL 批量验证候选 ID。调用方不得把数据库行 blockID 传入作为 fallback。
- */
+async function readBatchSize(): Promise<number> {
+    try {
+        const limit = (await getConf())?.conf?.search?.limit;
+        if (Number.isSafeInteger(limit) && limit > 0) return Math.min(limit, 256);
+    } catch {
+        // Missing rows are verified individually even when the configured limit is unknown.
+    }
+    return 64;
+}
+
+// Share only the limit within a sync. Confirmation must always re-read the blocks.
+export function createBindingQueryContext(errorMessage?: string) {
+    let size: Promise<number> | undefined;
+    return { errorMessage, batchSize: () => size ??= readBatchSize() };
+}
+
+export class BindingQueryError extends Error {
+    constructor(message = "DOCUMENT_BINDING_QUERY_FAILED") {
+        super(message);
+    }
+}
+
+async function queryBlocks(ids: string[], types: Map<string, string>) {
+    const predicate = ids.length === 1
+        ? `id = ${quoteSqlText(ids[0])}`
+        : `id IN (${ids.map(quoteSqlText).join(",")})`;
+    const rows = await sql(`SELECT id, type FROM blocks WHERE ${predicate} LIMIT ${ids.length}`);
+    if (!Array.isArray(rows)) throw new BindingQueryError();
+    const expected = new Set(ids);
+    for (const row of rows) {
+        if (!expected.delete(row?.id) || typeof row.type !== "string" || !row.type.trim()) {
+            throw new BindingQueryError();
+        }
+        types.set(row.id, row.type);
+    }
+    return expected;
+}
+
 export async function validateNoteDocumentBindings(
-    candidateIds: Array<string | undefined | null>
+    candidateIds: Array<string | undefined | null>,
+    options: { context?: ReturnType<typeof createBindingQueryContext>; strict?: boolean } = {}
 ): Promise<Map<string, NoteDocumentBinding>> {
     const uniqueIds = Array.from(new Set(candidateIds.map(normalizeCandidateId).filter(Boolean)));
     const result = new Map<string, NoteDocumentBinding>();
-    if (uniqueIds.length === 0) return result;
+    if (!uniqueIds.length) return result;
 
-    let blocks: any[] = [];
+    const types = new Map<string, string>();
+    const size = uniqueIds.length === 1 ? 1 : await (options.context ?? createBindingQueryContext()).batchSize();
     try {
-        const idList = uniqueIds.map(quoteSqlText).join(",");
-        blocks = await sql(`SELECT id, type FROM blocks WHERE id IN (${idList})`);
-        if (!Array.isArray(blocks)) throw new Error("文档绑定查询返回格式异常");
-    } catch (error) {
-        console.error("[noteDocumentBinding] batch validation failed:", error);
-        for (const candidateId of uniqueIds) {
-            result.set(candidateId, { state: "invalid", candidateId });
+        for (let start = 0; start < uniqueIds.length; start += size) {
+            const batch = uniqueIds.slice(start, start + size);
+            const absent = await queryBlocks(batch, types);
+            if (batch.length > 1) {
+                for (const id of absent) await queryBlocks([id], types);
+            }
         }
+    } catch {
+        if (options.strict) throw new BindingQueryError(options.context?.errorMessage);
+        for (const candidateId of uniqueIds) result.set(candidateId, { state: "invalid", candidateId });
         return result;
     }
 
-    const blockMap = new Map<string, any>();
-    for (const block of blocks || []) {
-        const id = normalizeCandidateId(block?.id);
-        if (id) blockMap.set(id, block);
-    }
-
     for (const candidateId of uniqueIds) {
-        const block = blockMap.get(candidateId);
-        if (!block) {
+        const blockType = types.get(candidateId);
+        if (!blockType) {
             result.set(candidateId, { state: "missing", candidateId });
-        } else if (block.type !== "d") {
-            result.set(candidateId, {
-                state: "invalid",
-                candidateId,
-                blockType: String(block.type || ""),
-            });
+        } else if (blockType !== "d") {
+            result.set(candidateId, { state: "invalid", candidateId, blockType });
         } else {
-            result.set(candidateId, {
-                state: "bound",
-                candidateId,
-                documentId: candidateId,
-                blockType: "d",
-            });
+            result.set(candidateId, { state: "bound", candidateId, documentId: candidateId, blockType });
         }
     }
-
     return result;
 }
 
@@ -86,7 +109,7 @@ export function getNoteDocumentBinding(
 ): NoteDocumentBinding {
     const normalized = normalizeCandidateId(candidateId);
     if (!normalized) return { state: "not_created" };
-    return bindings.get(normalized) || { state: "missing", candidateId: normalized };
+    return bindings.get(normalized) || { state: "invalid", candidateId: normalized };
 }
 
 export function getNoteDocumentBindingLabel(state: NoteDocumentBindingState): string {

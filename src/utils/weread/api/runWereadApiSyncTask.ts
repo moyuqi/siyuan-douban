@@ -3,7 +3,7 @@ import { wereadStorageFingerprint } from "../wereadStorageWriteGuard";
 import { getAttributeView, sql } from "@/api";
 import { buildBookIdentityRows, normalizeBookTitle } from "../../bookHandling/bookDeduplication";
 import { isValidISBN, normalizeISBN } from "../../bookHandling/isbn";
-import { validateNoteDocumentBindings } from "../../readingManagement/noteDocumentBinding";
+import { createBindingQueryContext, validateNoteDocumentBindings } from "../../readingManagement/noteDocumentBinding";
 import { loadWereadAuthState } from "../../settings/wereadSettingsService";
 import { buildWereadImportFailureReportItem, buildWereadSyncReport, saveWereadSyncReportAndApplyStatus } from "../../storage/syncReportBuilder";
 import { loadCustomISBNBooksWithMigration, loadIgnoredBooksStateStrict, mergeIgnoredBooks } from "../wereadSyncStorage";
@@ -78,6 +78,7 @@ export async function runWereadApiSyncTask(
       const value = await plugin.loadData(key); return [key, typeof value, value];
     })));
     const localState = await readLocalState();
+    const context = createBindingQueryContext(t(plugin, "bindingQueryFailed", "无法核验读书笔记文档，已停止同步。请稍后重试。"));
     const interactive = !!options.confirmPlan || typeof document !== "undefined";
 
     async function runDraft(draft: WereadPendingSyncDraft): Promise<WereadSyncOutcome> {
@@ -134,7 +135,7 @@ export async function runWereadApiSyncTask(
           return row.bookID === item.bookID || row.docBlockID === item.blockID
             || (isValidISBN(isbn) && row.isbn === isbn) || row.normalizedTitle === normalizeBookTitle(source?.title);
         }));
-        const bindings = await validateNoteDocumentBindings(relevant.map(row => row.docBlockID));
+        const bindings = await validateNoteDocumentBindings(relevant.map(row => row.docBlockID), { context, strict: true });
         if (Array.from(bindings.values()).some(binding => binding.state === "invalid")) throw changed();
         return JSON.stringify({ avID, columns: database.av.keyValues.filter((column: any) => column.key?.type === "block" || ["ISBN", "bookID"].includes(column.key?.name)).map((column: any) => column.key), rows: relevant.map(({ titleValue, ...row }) => row), bindings: Array.from(bindings.entries()) });
       }
@@ -186,7 +187,7 @@ export async function runWereadApiSyncTask(
       return normalResult.failed || mpResult?.failed || importFailures.length ? "failed" : "completed";
     }
     const memoryPlugin = { ...plugin, name: plugin.name, i18n: plugin.i18n, loadData: (key: string) => key === "temporary_weread_notebooksList" ? Promise.resolve(structuredClone(notebooks)) : plugin.loadData(key) };
-    const status = await showWereadApiNewSourcesDialogAndSync(memoryPlugin, auth.apiKey, mode, runDraft, options.onProgress, interactive);
+    const status = await showWereadApiNewSourcesDialogAndSync(memoryPlugin, auth.apiKey, mode, runDraft, options.onProgress, interactive, context);
     if (committed) await saveReport();
     const output = result(status, status === "cancelled" ? t(plugin, "wereadSyncCancelled", "同步已取消") : status === "failed" ? t(plugin, "wereadSyncFinishedWithError", "微信读书同步完成，部分内容失败") : undefined);
     if (committed && options.trigger === "auto") await plugin.saveData("weread_api_last_auto_sync_result", output);

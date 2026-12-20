@@ -12,6 +12,7 @@ import { ensureMpAccountInDatabase, type MpAccountRecord } from "@/utils/weread/
 import { saveIgnoredBooks, saveCustomBooksISBN, saveUseBookIDBooks, loadIgnoredBooksStateStrict } from "@/utils/weread/wereadSyncStorage";
 import { buildWereadApiDatabaseBookDetail } from "./buildWereadApiDatabaseBookDetail";
 import { buildWereadApiMpAccountSyncData } from "./buildWereadApiMpAccountSyncData";
+import type { createBindingQueryContext } from "../../readingManagement/noteDocumentBinding";
 import { detectWereadApiNewSources, type WereadApiNewSourceItem } from "./detectWereadApiNewSources";
 import { findWereadApiBookTargetDoc } from "./findWereadApiBookTargetDoc";
 import { inspectWereadISBNSourceToDatabase, linkWereadISBNSourceToDatabase } from "./wereadBookIdentity";
@@ -52,8 +53,9 @@ export async function showWereadApiNewSourcesDialogAndSync(
   runSync: (draft: WereadPendingSyncDraft) => Promise<WereadSyncOutcome>,
   onProgress?: WereadSyncProgressCallback,
   allowInteraction = true,
+  context?: ReturnType<typeof createBindingQueryContext>,
 ): Promise<WereadSyncOutcome> {
-  const { newSources } = await detectWereadApiNewSources(plugin);
+  const { newSources } = await detectWereadApiNewSources(plugin, context);
   const draft: WereadPendingSyncDraft = {
     selectedBooks: [], ignoredBooks: [], useBookIDs: [],
     allNewSources: structuredClone(newSources), remoteDetails: new Map(),

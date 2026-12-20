@@ -67,6 +67,7 @@ interface IResExportResources {
 
 interface IResGetConf {
     conf: {
+        search?: { limit?: number };
         system: {
             dataDir: string;
         };

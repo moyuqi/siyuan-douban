@@ -517,6 +517,7 @@
     "bindingBound": "Bound",
     "bindingNotCreated": "Note Not Created",
     "bindingMissing": "Note Missing",
+    "bindingQueryFailed": "Could not verify note documents. Sync stopped. Please try again later.",
     "bindingInvalid": "Invalid Binding",
     "centerDatabaseSettings": "Local Database Settings",
     "centerBookPreferences": "Book Preferences",

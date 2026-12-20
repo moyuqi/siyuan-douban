@@ -517,6 +517,7 @@
     "bindingBound": "已绑定",
     "bindingNotCreated": "未创建笔记",
     "bindingMissing": "笔记已失效",
+    "bindingQueryFailed": "无法核验读书笔记文档，已停止同步。请稍后重试。",
     "bindingInvalid": "绑定异常",
     "centerDatabaseSettings": "本地数据库设置",
     "centerBookPreferences": "书籍偏好设置",

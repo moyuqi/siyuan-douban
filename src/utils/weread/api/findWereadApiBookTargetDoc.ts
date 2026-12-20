@@ -64,8 +64,15 @@ async function cleanOrphansAndReload(avID: string, keyValues: any[]): Promise<an
 
 export async function attachWereadApiLocalNoteDocs(
   plugin: WereadPluginLike,
+  books: Parameters<typeof validateWereadShelfBooks>[1],
+) {
+  return (await validateWereadShelfBooks(plugin, books)).books;
+}
+
+export async function validateWereadShelfBooks(
+  plugin: WereadPluginLike,
   books: Array<{ bookID?: string; bookId?: string; title?: string; isbn?: string; sourceType?: string; [key: string]: any }>
-): Promise<Array<{ localDocBlockID?: string; localDocMatchType?: "bookID" | "ISBN" | "title"; [key: string]: any }>> {
+) {
   const cleanBook = (book: any) => {
     const { localDocBlockID, localDocCandidateID, localDocId, noteDocId, localDocMatchType, ...rest } = book;
     return rest;
@@ -87,8 +94,8 @@ export async function attachWereadApiLocalNoteDocs(
         owners.get(doc)!.add(id);
       }
     });
-    const bindings = await validateNoteDocumentBindings(rows.map(row => row.docBlockID));
-    return books.map((book, index) => {
+    const bindings = await validateNoteDocumentBindings(rows.map(row => row.docBlockID), { strict: true });
+    const validated = books.map((book, index) => {
       const match = matches[index];
       const shared = match.row && (owners.get(match.row.docBlockID)?.size || 0) > 1;
       if (match.issue || shared) return { ...cleanBook(book), noteDocumentBindingState: "invalid" };
@@ -101,10 +108,10 @@ export async function attachWereadApiLocalNoteDocs(
         ...(match.row && match.matchType ? { localDocMatchType: match.matchType } : {}),
       };
     });
-  } catch (error) {
-    console.error("[attachWereadApiLocalNoteDocs] load database bindings failed:", error);
+    return { books: validated, verified: true };
+  } catch {
     // A cached document ID proves existence, not book identity. Never revive an unverified binding.
-    return books.map(book => ({ ...cleanBook(book), noteDocumentBindingState: "invalid" }));
+    return { books: books.map(book => ({ ...cleanBook(book), noteDocumentBindingState: "invalid" })), verified: false };
   }
 }
 

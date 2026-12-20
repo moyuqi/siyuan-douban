@@ -2,7 +2,7 @@ import { sql, getAttributeView } from "@/api";
 import { buildBookIdentityRows } from "../../bookHandling/bookDeduplication";
 import { isValidISBN, normalizeISBN } from "../../bookHandling/isbn";
 import { findConflictingWereadDocBindings, getIgnoredBookIDSet, getWereadStorageKey, loadCustomISBNBooksWithMigration, loadIgnoredBooks, loadWereadSyncedNotebooks } from "../wereadSyncStorage";
-import { getNoteDocumentBinding, validateNoteDocumentBindings } from "../../readingManagement/noteDocumentBinding";
+import { type createBindingQueryContext, getNoteDocumentBinding, validateNoteDocumentBindings } from "../../readingManagement/noteDocumentBinding";
 import { matchWereadBookIdentity } from "./wereadBookIdentity";
 
 interface WereadPluginLike {
@@ -24,7 +24,7 @@ export interface WereadApiNewSourceItem {
   category?: string;
 }
 
-export async function detectWereadApiNewSources(plugin: WereadPluginLike): Promise<{
+export async function detectWereadApiNewSources(plugin: WereadPluginLike, context?: ReturnType<typeof createBindingQueryContext>): Promise<{
   newSources: WereadApiNewSourceItem[];
   normalBooks: WereadApiNewSourceItem[];
   mpAccounts: WereadApiNewSourceItem[];
@@ -51,7 +51,7 @@ export async function detectWereadApiNewSources(plugin: WereadPluginLike): Promi
   if (!Array.isArray(db?.av?.keyValues)) throw new Error("书籍数据库列数据格式异常");
   const rows = buildBookIdentityRows(db.av.keyValues);
   const validBookIDsInDB = new Set(rows.map(row => row.bookID).filter(Boolean));
-  const bindings = await validateNoteDocumentBindings(rows.map(row => row.docBlockID));
+  const bindings = await validateNoteDocumentBindings(rows.map(row => row.docBlockID), { context, strict: true });
 
   const syncedNotebooks = await loadWereadSyncedNotebooks(plugin);
   const syncedBookIDSet = new Set<string>(
